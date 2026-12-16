@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Valxel transform template: dbt models over the reporting store, run on the job harness's schedule, published only when every test, control total and data-class check passes."
 requires-python = ">=3.12"
 dependencies = [
+  "valxel[kafka,metrics,fastapi] @ git+https://github.com/valxel-platform/valxel-py@v0.1.0",
   "confluent-kafka>=2.16.2,<3",
   "dbt-core>=1.12,<1.13",
   "dbt-postgres>=1.11,<1.12",
@@ -45,6 +46,9 @@ dev = [
 [build-system]
 requires = ["hatchling>=1.33.0"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true  # the platform library, pinned by tag (one version per product)
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/job", "src/transform"]

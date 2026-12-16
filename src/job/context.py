@@ -10,8 +10,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from . import cohorts
-from .audit import Actor, Auditor, LogSink
+from valxel import cohorts
+from valxel.audit import Actor, Auditor, LogSink
+
 from .runs import RunLog
 from .settings import Settings
 

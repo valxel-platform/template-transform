@@ -26,7 +26,7 @@ class JsonFormatter(logging.Formatter):
             "message": record.getMessage(),
             "service.name": self.service,
         }
-        from .telemetry import trace_ids
+        from valxel.telemetry import trace_ids
 
         trace_id, span_id = trace_ids()
         if trace_id:

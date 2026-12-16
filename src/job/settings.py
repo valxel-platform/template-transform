@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     # and a run whose record can't be published fails, for payments and PHI.
     data_class: str = "general"
     product: str = ""  # the product's id, e.g. emr: in audit records
-    # Audit trail (audit.py): "kafka" in deployed environments, "log" locally.
+    # Audit trail (valxel.audit): "kafka" in deployed environments, "log" locally.
     audit_sink: str = "log"
     audit_kafka_bootstrap: str = ""
     audit_topic: str = "audit.v1"
@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     flags_token: str = ""
     flags_timeout_s: float = 0.25
     flags_cache_s: float = 30.0
+    cohorts_slow_ms: float = 5000.0  # an item slower than this counts as slow in its flag cohort
     # Other components the work calls (services.py), by name -> base URL, e.g.
     # {"emr-api": "http://emr-api.emr.svc.cluster.local:8080"}. Nothing else is reachable through it.
     services: dict[str, str] = {}
