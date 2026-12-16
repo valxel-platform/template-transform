@@ -25,9 +25,10 @@ from datetime import datetime, timedelta
 from types import FrameType
 
 from opentelemetry.trace import Status, StatusCode
+from valxel import cohorts, events, telemetry
+from valxel.audit import Auditor, make_sink
 
-from . import cohorts, errors, events, flags, logs, telemetry, work
-from .audit import Auditor, make_sink
+from . import errors, flags, logs, work
 from .component import COMPONENT
 from .config import ConfigError, JobConfig, for_environment, load
 from .context import Run, Stopped
@@ -146,7 +147,7 @@ def execute(
             "manual": run.manual,
         }
         # The run is one trace: its log lines carry the trace id, and calls it makes carry the trace.
-        with telemetry.tracer().start_as_current_span(
+        with telemetry.tracer("job").start_as_current_span(
             "job.run", attributes={f"job.{k}": v for k, v in fields.items()}
         ) as span:
             try:
@@ -214,6 +215,7 @@ def main(argv: list[str] | None = None) -> int:
     telemetry.setup(cfg.name)
     errors.start_errors()
     flags.configure(settings)
+    cohorts.configure(slow_ms=settings.cohorts_slow_ms)
     window = (args.start, args.end) if args.start and args.end else None
     try:
         return execute(cfg, settings, _runlog(settings), dry_run=args.dry_run, window=window)

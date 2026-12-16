@@ -1,4 +1,4 @@
-"""Traces, error reports and the audit trail of a run (telemetry.py, errors.py, audit via context.Run)."""
+"""Traces, error reports and the audit trail of a run (valxel.telemetry, errors.py, audit via context.Run)."""
 
 import json
 import logging
@@ -6,10 +6,11 @@ from datetime import UTC, datetime
 
 import pytest
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from valxel import events, telemetry
+from valxel.audit import Auditor, AuditUnavailable, MemorySink
 
-from job import errors, events, telemetry, work
+from job import errors, work
 from job import main as m
-from job.audit import Auditor, AuditUnavailable, MemorySink
 from job.config import parse
 from job.runs import MemoryRunLog
 from job.settings import Settings
@@ -90,7 +91,7 @@ def test_the_audit_trail_is_required_for_payments_and_phi_and_travels_over_tls()
 
 
 def test_error_reports_carry_the_component_and_trace_and_nothing_personal():
-    with telemetry.tracer().start_as_current_span("x"):
+    with telemetry.tracer("job").start_as_current_span("x"):
         event = errors.scrub(
             {
                 "user": {"id": "nurse-7"},
@@ -104,7 +105,8 @@ def test_error_reports_carry_the_component_and_trace_and_nothing_personal():
                 "message": "sent Jane",
             }
         )
-    assert not {"user", "extra", "breadcrumbs", "request", "message"} & set(event)
+    assert not {"user", "extra", "breadcrumbs", "message"} & set(event)
+    assert event.get("request", {}) == {"url": "/x"}  # the path only: never a query string
     assert (
         "value" not in event["exception"]["values"][0]
         and "vars" not in event["exception"]["values"][0]["stacktrace"]["frames"][0]
