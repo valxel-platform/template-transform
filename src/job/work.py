@@ -34,6 +34,8 @@ def run(run: Run) -> int:
         settings, window=(run.window_start, run.window_end), dry_run=run.dry_run, audit=audit, check=run.check
     )
     if not run.dry_run:
+        if summary.get("published"):
+            run.watermark = run.window_end
         run.runlog.purge(run.job, run.window_end - timedelta(days=run.settings.keep_runs_days))
     return sum((summary.get("rows") or {}).values())
 
