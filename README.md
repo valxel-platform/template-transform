@@ -152,3 +152,25 @@ conformance (seeded raw tables, a build, a publish, its audit record and traces)
 fails on high or critical vulnerabilities with a fix. `dependency-review` checks new dependencies
 on pull requests. `supply-chain-pins` keeps base images pinned to their digests, weekly and on
 Dependabot's pull requests. CodeQL runs from GitHub's default setup.
+
+## Run completion and freshness (ADR 0013)
+
+Provision `JOB_WORKSPACE`, `JOB_PRODUCT`, `JOB_ENVIRONMENT` and `JOB_DATABASE_URL` before rollout.
+Staging and production execution require a scoped PostgreSQL history. In-memory dev runs
+have no durable evidence. A normal return covers the scheduled window. Set `run.watermark`
+to the timezone-aware data timestamp only after committing the output. The sample work
+covers the window through its end. A late source should supply the actual earlier timestamp.
+Missing and out-of-window future watermarks leave freshness unknown.
+
+The terminal update and the `run.finished.v1` JSON payload in `run_finished_outbox` commit
+together. Failed, stopped and dry runs have no watermark. Each process invocation is a
+new run ID with attempt 1. Retries of a scheduled window have distinct run IDs.
+A relay must deliver pending rows, then delete only acknowledged rows by run ID.
+Run-history cleanup never removes pending evidence. Monitor the age of the oldest pending
+row and storage usage. Configure a relay and schedule evaluator before enabling alerts.
+The evaluator deduplicates delivery by scope, workload, window, run ID and attempt,
+preserves committed coverage across retries, and detects overdue or missing windows.
+
+The optional OTLP histogram `<component>_run_seconds` carries workload and outcome.
+Set `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` or the shared OTLP endpoint. The process
+waits at most five seconds for this diagnostic. A failed export leaves the result intact.

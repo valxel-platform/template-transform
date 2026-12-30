@@ -33,6 +33,7 @@ class Run:
     manual: bool = False
     log: logging.Logger = field(default_factory=lambda: logging.getLogger("job.work"))
     stop_requested: bool = False
+    watermark: datetime | None = None  # set only after durable output commits
     auditor: Auditor = field(default_factory=lambda: Auditor(LogSink(), service="job", required=False))
 
     services: Any = None  # services.Services, made on first use

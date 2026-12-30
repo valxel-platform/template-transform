@@ -10,6 +10,7 @@ node failure) finds it taken and stops without doing anything.
 from __future__ import annotations
 
 import hashlib
+import json
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -30,7 +31,9 @@ class RunLog(Protocol):
     def lock(self, job: str) -> Lock | None: ...
     def last_success(self, job: str) -> LastRun | None: ...
     def start(self, job: str, window_start: datetime, window_end: datetime, *, manual: bool) -> int: ...
-    def finish(self, run_id: int, status: str, items: int = 0, error: str = "") -> None: ...
+    def finish(
+        self, run_id: int, status: str, items: int = 0, error: str = "", *, event: dict[str, Any] | None = None
+    ) -> None: ...
     def purge(self, job: str, before: datetime) -> int: ...
 
 
@@ -47,6 +50,7 @@ class MemoryRunLog:
     """For tests, and a job run without a database: no history survives the process."""
 
     def __init__(self) -> None:
+        self.outbox: dict[int, dict[str, Any]] = {}
         self.rows: list[dict[str, Any]] = []
         self._held: set[str] = set()
         self._next = 0
@@ -91,8 +95,14 @@ class MemoryRunLog:
         )
         return self._next
 
-    def finish(self, run_id: int, status: str, items: int = 0, error: str = "") -> None:
+    def finish(
+        self, run_id: int, status: str, items: int = 0, error: str = "", *, event: dict[str, Any] | None = None
+    ) -> None:
         row = next(r for r in self.rows if r["id"] == run_id)
+        if row["status"] != "running":
+            return
+        if event is not None:
+            self.outbox[run_id] = event
         row.update(status=status, items=items, error=error, finished_at=now())
 
     def purge(self, job: str, before: datetime) -> int:
@@ -115,7 +125,24 @@ create table if not exists job_runs (
   error text not null default '',
   manual boolean not null default false
 );
+create table if not exists run_finished_outbox (
+  run_id bigint primary key,
+  payload jsonb not null,
+  created_at timestamptz not null default now()
+);
 create index if not exists job_runs_job_status on job_runs (job, status, window_end desc);
+"""
+
+
+# One atomic statement even on an autocommit connection. A repeated finish changes neither record.
+FINISH = """
+with terminal as (
+  update job_runs set status = %s, items = %s, error = %s, finished_at = now()
+  where id = %s and status = 'running' returning id
+)
+insert into run_finished_outbox (run_id, payload)
+select id, event.payload from terminal cross join (select %s::jsonb as payload) event
+where event.payload is not null
 """
 
 
@@ -165,11 +192,13 @@ class PostgresRunLog:
         assert row is not None
         return int(row[0])
 
-    def finish(self, run_id: int, status: str, items: int = 0, error: str = "") -> None:
+    def finish(
+        self, run_id: int, status: str, items: int = 0, error: str = "", *, event: dict[str, Any] | None = None
+    ) -> None:
         with self.connect() as conn:
             conn.execute(
-                "update job_runs set status = %s, items = %s, error = %s, finished_at = now() where id = %s",
-                (status, items, error[:500], run_id),
+                FINISH,
+                (status, items, error[:500], run_id, json.dumps(event) if event is not None else None),
             )
 
     def purge(self, job: str, before: datetime) -> int:

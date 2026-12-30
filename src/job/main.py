@@ -32,6 +32,7 @@ from . import errors, flags, logs, work
 from .component import COMPONENT
 from .config import ConfigError, JobConfig, for_environment, load
 from .context import Run, Stopped
+from .results import finished_event, report_duration
 from .runs import LastRun, MemoryRunLog, PostgresRunLog, RunLog, now
 from .settings import Settings
 
@@ -139,6 +140,12 @@ def execute(
         previous = signal.signal(signal.SIGTERM, stop)
         run_id = runlog.start(cfg.name, start, end, manual=run.manual)
         began = time.monotonic()
+
+        def finish(outcome: str, items: int = 0, error: str = "") -> None:
+            event = finished_event(settings, cfg.name, start, end, run_id, outcome, run.manual, run.watermark)
+            runlog.finish(run_id, "stopped" if outcome == "dry_run" else outcome, items, error, event=event)
+            report_duration(cfg.name, outcome, time.monotonic() - began)
+
         fields: dict[str, str | bool] = {
             "job": cfg.name,
             "window_start": start.isoformat(),
@@ -153,7 +160,7 @@ def execute(
             try:
                 items = work.run(run)
             except Stopped as exc:
-                runlog.finish(run_id, "stopped", error=str(exc))
+                finish("stopped", error=str(exc))
                 span.set_attribute("job.outcome", "stopped")
                 log.warning(
                     "valxel.job stopped: %s; the next run covers this window again",
@@ -162,21 +169,22 @@ def execute(
                 )
                 return 0
             except Exception as exc:
-                runlog.finish(run_id, "failed", error=f"{type(exc).__name__}: {exc}")
+                finish("failed", error=f"{type(exc).__name__}: {exc}")
                 span.record_exception(exc)
                 span.set_status(Status(StatusCode.ERROR, type(exc).__name__))
                 span.set_attribute("job.outcome", "failed")
                 log.exception("valxel.job failed", extra={"fields": {**fields, "outcome": "failed"}})
                 return 1
+            else:
+                outcome = "dry_run" if dry_run else "succeeded"
+                finish(outcome, items, error="dry run" if dry_run else "")
             finally:
                 signal.signal(signal.SIGTERM, previous)
-                events.report()  # the run's product events and flag cohorts, whatever its outcome
-                cohorts.report()
-            # A dry run changes nothing, so it isn't a success the next run may start from.
-            runlog.finish(
-                run_id, "stopped" if dry_run else "succeeded", items=items, error="dry run" if dry_run else ""
-            )
-            outcome = "dry_run" if dry_run else "succeeded"
+                for report in (events.report, cohorts.report):
+                    try:
+                        report()
+                    except Exception:  # noqa: BLE001 - a summary failure must not change the durable result
+                        log.warning("Run summary unavailable")
             span.set_attributes({"job.outcome": outcome, "job.items": items})
             log.info(
                 "valxel.job finished: %d items in %.1fs",
@@ -210,6 +218,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if (args.start is None) != (args.end is None) or (args.start and args.end and args.start >= args.end):
         print("--from and --to go together, with --from before --to", file=sys.stderr)
+        return 2
+    if settings.environment in {"staging", "production"} and not (
+        settings.workspace.strip() and settings.product.strip() and settings.database_url
+    ):
+        print("Durable runs require JOB_WORKSPACE, JOB_PRODUCT and JOB_DATABASE_URL", file=sys.stderr)
         return 2
     logs.setup(cfg.name, settings.log_level)
     telemetry.setup(cfg.name)
