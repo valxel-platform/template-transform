@@ -2,3 +2,6 @@
 a repo from the template (.valxel/identity), so error reports, traces and audit records name it."""
 
 COMPONENT = "template-transform"
+
+# Replaced once by the G4 generator using .valxel/identity.
+METRIC_PREFIX = "template_transform"

@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     # The product's data class (general | payments | phi): audit records must reach Kafka over TLS,
     # and a run whose record can't be published fails, for payments and PHI.
     data_class: str = "general"
+    workspace: str = ""  # JOB_WORKSPACE scopes the run-finished outbox
     product: str = ""  # the product's id, e.g. emr: in audit records
     # Audit trail (valxel.audit): "kafka" in deployed environments, "log" locally.
     audit_sink: str = "log"
