@@ -56,7 +56,23 @@ def test_a_failed_run_marks_its_trace_failed(monkeypatch):
     assert m.execute(CFG, Settings(), MemoryRunLog(), auditor=Auditor(MemorySink(), service="reminders")) == 1
     [span] = [s for s in SPANS.get_finished_spans() if s.name == "job.run"]
     assert span.status.status_code.name == "ERROR" and span.attributes["job.outcome"] == "failed"
-    assert span.events and span.events[0].name == "exception"
+    (event,) = span.events
+    assert event.name == "exception" and dict(event.attributes) == {"exception.type": "RuntimeError"}
+    assert "the API said no" not in span.to_json()
+
+
+def test_exc_info_never_formats_private_messages_or_source():
+    import sys
+
+    from job.logs import JsonFormatter
+
+    try:
+        raise RuntimeError("PRIVATE_MARKER")
+    except RuntimeError as exc:
+        record = logging.LogRecord("test", logging.ERROR, __file__, 1, "failed %s", (exc,), sys.exc_info())
+        line = JsonFormatter("test").format(record)
+    assert "PRIVATE_MARKER" not in line and __file__ not in line
+    assert "test_exc_info_never_formats_private_messages_or_source:" in json.loads(line)["error.stack_trace"]
 
 
 def test_what_the_work_does_to_records_is_audited_with_the_job_as_actor():

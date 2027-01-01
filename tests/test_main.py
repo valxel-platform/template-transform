@@ -84,8 +84,10 @@ def test_a_failing_run_exits_1_and_logs_the_exception(monkeypatch, caplog):
 
     monkeypatch.setattr(work, "run", boom)
     code, log = run(monkeypatch)
-    assert code == 1 and log.rows[0]["status"] == "failed" and "the API said no" in log.rows[0]["error"]
-    assert "valxel.job failed" in caplog.text and caplog.records[-1].exc_info
+    assert code == 1 and log.rows[0]["status"] == "failed" and log.rows[0]["error"] == "RuntimeError"
+    assert "valxel.job failed" in caplog.text and not caplog.records[-1].exc_info
+    assert "the API said no" not in caplog.text
+    assert caplog.records[-1].fields["error.type"] == "RuntimeError"
     assert log.lock("reminders") is not None  # the lock was let go
 
 
